@@ -50,7 +50,7 @@ button:focus-visible,select:focus-visible,#q:focus-visible{outline:2px solid #C0
 .def{font-size:.72rem;color:var(--muted);margin:5px 0 0;line-height:1.5}
 .bar{display:grid;height:11px;border-radius:3px;overflow:hidden;margin-top:8px}
 .ticks{display:grid;font-size:.64rem;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
-.ticks span{transform:translateX(-50%);white-space:nowrap}.ticks span:first-child{transform:none}
+.ticks span{justify-self:start;transform:translateX(-50%);white-space:nowrap}.ticks span:first-child{transform:none}
 .keys{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.7rem;color:var(--muted);margin-top:6px}
 .keys span{display:inline-flex;align-items:center;gap:5px}
 .sw{display:inline-block;width:11px;height:11px;border-radius:2px}.ln{display:inline-block;width:18px;height:0}
@@ -93,14 +93,13 @@ button:focus-visible,select:focus-visible,#q:focus-visible{outline:2px solid #C0
   <div class="top"><h1>출퇴근 시간 안에 닿는 일자리</h1><button id="toggle" class="toggle" aria-expanded="false" aria-controls="ctrl">설정 ▾</button></div>
   <p class="cur" id="cur"></p>
   <div id="ctrl">
-    <p class="sub">행정동에서 출퇴근 시간 30분·60분 안에 닿는 일자리를 산업 대분류별로 보여 줘요. 2024년 행정동 경계 기준이에요.</p>
+    <p class="sub">행정동에서 출퇴근 시간 30분·60분 안에 닿는 일자리의 수와 전국 비중을 산업 대분류별로 보여 줘요. 2024년 행정동 경계 기준이에요.</p>
     <div class="row"><input id="q" list="dongs" placeholder="동 이름으로 찾기 (예: 대학동)" autocomplete="off" aria-label="동 이름으로 찾기"><datalist id="dongs"></datalist></div>
+    <div class="row"><p class="lab">보여 줄 값</p><div class="seg" id="val" style="grid-template-columns:repeat(2,1fr)"><button data-v="n" aria-pressed="true">일자리 수</button><button data-v="share" aria-pressed="false">전국 비중(%)</button></div><p class="def" id="vnote"></p></div>
     <div class="row"><p class="lab">산업 (대분류)</p><select id="ind" aria-label="산업 선택"></select></div>
-    <div class="row"><p class="lab">이동 수단</p><div class="seg" id="mode" style="grid-template-columns:repeat(3,1fr)">
-      <button data-v="car" aria-pressed="false">자동차</button><button data-v="pt" aria-pressed="false">대중교통</button><button data-v="best" aria-pressed="true">빠른 쪽</button></div></div>
-    <div class="row two">
+    <div class="row two" style="grid-template-columns:3fr 2fr">
+      <div><p class="lab">이동 수단</p><div class="seg" id="mode" style="grid-template-columns:repeat(3,1fr)"><button data-v="car" aria-pressed="false">자동차</button><button data-v="pt" aria-pressed="false">대중교통</button><button data-v="best" aria-pressed="true">빠른 쪽</button></div></div>
       <div><p class="lab">기준 시간</p><div class="seg" id="thr" style="grid-template-columns:repeat(2,1fr)"><button data-v="30" aria-pressed="false">30분</button><button data-v="60" aria-pressed="true">60분</button></div></div>
-      <div><p class="lab">값</p><div class="seg" id="val" style="grid-template-columns:repeat(2,1fr)"><button data-v="n" aria-pressed="true">일자리 수</button><button data-v="share" aria-pressed="false">전국 대비</button></div></div>
     </div>
     <div class="row"><p class="lab">연도</p><div class="yrs" id="years"></div><p class="def" id="pnote"></p></div>
     <div class="views" role="group" aria-label="보기 범위">
@@ -121,12 +120,15 @@ const err=m=>{ const e=document.getElementById('err'); e.style.display='block'; 
 if(!window.d3||!window.topojson){ err('지도 라이브러리를 불러오지 못했어요. 저장소에 lib 폴더가 있는지 확인하세요.'); return; }
 if(location.protocol==='file:'){ err('파일을 더블클릭해 열면 자료를 읽을 수 없어요. GitHub Pages 주소로 열어 주세요.'); return; }
 const getJSON=async f=>{ const r=await fetch(f).catch(()=>{ throw f+' 를 받지 못했어요.'; }); if(!r.ok) throw f+' 가 없어요(HTTP '+r.status+').'; return r.json(); };
-async function getGz(f){ const r=await fetch(f); if(!r.ok) throw f+' 가 없어요(HTTP '+r.status+').';
-  const buf=new Uint8Array(await r.arrayBuffer()); if(!(buf[0]===0x1f&&buf[1]===0x8b)) return buf;
+async function getGz(f){ const r=await fetch(f); if(!r.ok) throw f+' 가 없어요(HTTP '+r.status+').'; return gunzip(new Uint8Array(await r.arrayBuffer())); }
+async function gunzip(buf){ if(!(buf[0]===0x1f&&buf[1]===0x8b)) return buf;
   if(!('DecompressionStream' in window)) throw '이 브라우저는 압축 자료를 풀지 못해요. 크롬·엣지·사파리 최신판으로 열어 주세요.';
   const s=new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-let IDX,BND,DG;
-try{ [IDX,BND,DG]=await Promise.all([getJSON('data/index.json'),getJSON('data/bnd.topo.json'),getJSON('data/dongs.json')]); }catch(e){ err(String(e)); return; }
+// '일자리 수'는 동 안 이동시간이 기준(30·60분)을 넘으면 자기 동 일자리를 빼고 센 값이에요. '전국 비중'은 자기 동을 늘 포함해요.
+// 자기 동이 빠진 곳의 표시: 연도 × 동마다 한 바이트, 비트 0~5 = car30 car60 pt30 pt60 best30 best60 (gzip, base64)
+const OWN64='H4sIAAAAAAAC/+2dy27jMAxFCcwFuuG2yKrIp/j//2oiPiTKcZ6TtpPkCm1iyzIl8SUedFERFcXhQ3Bo0hqgArXmHXK4sAGto31ou1QbFwP6QPWv1mV9NiQER8No+3bbfvrU2VKy9Ps2H9pv+/TL+oZK9KnEqBTQRQyBJkugcSM+gdpY1RDn78Df99umKf9scm0SuK7gGhMNgWJrEN9Imd+lLEUH2JlGF/2I9bkKF+tVXXbYyVChmwVhp3bhG+3S20jN/aWmbMn+ZtGgpJKyq5nLLdhtNX2daLH/Okih1ehDly4rlbmeaFgpld6flFW0yRYscntD8aZ5aUcjTz14RMN258n5qhWOx+DUG5hkRphYDIevK74uLquadF6h+/7Z9z0kNoacUy0y3vJWus+6A7nxFPdqHOUidaKRusI1m/d6wimrN5++NKs+wmc89n2jYawrXeUXGqaUMeePyzstW3NzeHLSbcfQk/u+Th+6W/5gt19wvwkt2yn8jBP3nGsc4180jFufzbk3O/wcnwItbWZqn22xnmadDxXzMGzosannS0oNYIbtR7TPerzkcuVnlrt89Qr0fDgXDDivriPv8wUprtH1hqdAN+2h5bz3TFlPY1Tle2I5E9Nee9WldUE1lWZ1tDrZeo7OTIeN+NXQQrycKdByt3ZDjE2n+Upuj8y8ClyPjFyY5iozzkVQcrunO00797yHYeTuiaMYspMpqp1yMGXJNhSV6xl6yxo3DbIVw+gxg6kmQJZdffVRokYFPFdDWcy4JuGyaiWcBffY2lwKYS5iPQlZIE32zkIJqyJqEjMJ9IPuQz9FtZjY1ZJDpYjuoXNL9tVTxRRkWn/6i2DoIgt0iVM/Y6j4/YiqcBfRUnJbfktkUPQTvh/v5nCmCfenUWJLKEjl03y7V94JGEgO0dzN5G79OOsvdkgK1Mia3EQk1cx5KPsiB7gMiw6LqPZoj8kSOsqZOJpIeaQ8Uh4pj5RHyiPlkfJIeaQ8Uh4pj5RHyiPlkfJIeaQ8Uh4pj5RHyiPlkfJIeaQ8Ut5LUV6gECmPlEfKI+WR8t6X8qa1kPL+a8rDU1MeHkx5iOP2hSgPpDxSHinv4ZSHx1AefojyQMoj5ZHySHmkPFLes1EeSHmkPFLeNZTXM+ZtlIdvpDyQ8kh5V1CekvJIeaQ8Uh4pj5RHyiPlkfJIeaQ8Uh4pj5T3xJQHUh4pj5RHyiPlkfJIeaQ8Uh4p737KAymPlEfK49/ySHmkPFIeKe8NKA+kPFIeKY+U9wqUt0Kab6Y8kPJIeU9FeXhLygMpj5RHyiPlkfJIeaQ8Uh4pj5RHyiPlkfJIeU9BeSDlkfJIeaQ8Uh4pj5T3KpTH/6RAyiPlkfJ+g/LkiSnvLyaD01j8igAA';
+let IDX,BND,DG,OWN;
+try{ [IDX,BND,DG,OWN]=await Promise.all([getJSON('data/index.json'),getJSON('data/bnd.topo.json'),getJSON('data/dongs.json'),gunzip(Uint8Array.from(atob(OWN64),c=>c.charCodeAt(0)))]); }catch(e){ err(String(e)); return; }
 const N=IDX.N, YEARS=IDX.years, NY=YEARS.length, NV=IDX.vars.length, NA=4294967295, Y0=YEARS[0], Y1=YEARS[NY-1];
 const MODE={car:'자동차',pt:'대중교통',best:'빠른 쪽'}, MI={car:0,pt:1,best:2};
 // ---------- 상태 (첫 화면: 2024년 · 전체 · 빠른 쪽 · 60분 · 일자리 수)
@@ -137,15 +139,20 @@ const S={ind:'total',mode:'best',thr:60,val:'n',year:Y1,arr:null,pin:-1};
   if(h.get('y')==='diff') S.year='diff'; else if(YEARS.includes(+h.get('y'))) S.year=+h.get('y'); }
 const indName=()=>{ const d=IDX.inds.find(x=>x.c===S.ind); return d.c==='total'? '전체 산업' : `${d.c} ${d.n}`; };
 const vi=()=>MI[S.mode]*2+(S.thr===60?1:0);
-// 값: 연도 yi, 동 i 의 닿는 일자리 수 (없으면 null). share 면 그 해 전국 이 산업 일자리 대비 %
+// raw: 연도 yi, 동 i 의 닿는 일자리 수(없으면 null). reach: 자기 동을 늘 포함한 수. share: reach 가 그 해 전국 이 산업 일자리에서 차지하는 %
 const raw=(yi,k,i)=>{ const v=S.arr[(yi*NV+k)*N+i]; return v===NA? null : v; };
-const val=(yi,i)=>{ const v=raw(yi,vi(),i); if(v===null) return null; return S.val==='n'? v : v/IDX.nat[S.ind][yi]*100; };
+const left0=(yi,i)=> (OWN[yi*N+i]>>vi()&1)===1;   // 일자리 수에서 자기 동이 빠졌는지
+const reach=(yi,i)=>{ const v=raw(yi,vi(),i); return v===null? null : v+(left0(yi,i)? raw(yi,6,i)||0 : 0); };
+const share=(yi,i)=>{ const v=reach(yi,i); return v===null? null : v/IDX.nat[S.ind][yi]*100; };
+const val=(yi,i)=> S.val==='n'? raw(yi,vi(),i) : share(yi,i);
 const cur=i=>{ if(S.year==='diff'){ const a=val(0,i), b=val(NY-1,i); return (a===null||b===null)? null : b-a; } return val(YEARS.indexOf(S.year),i); };
 // ---------- 숫자 표기
 const man=v=>{ const a=Math.abs(v); return a>=1e8? (a/1e8).toFixed(a>=1e9?0:1).replace(/\.0$/,'')+'억' : a>=1e4? Math.round(a/1e4).toLocaleString()+'만' : Math.round(a).toLocaleString(); };
-const pc=v=>{ const a=Math.abs(v); return (a>=10? a.toFixed(0) : a>=1? a.toFixed(1) : a.toFixed(2))+(S.year==='diff'?'%p':'%'); };
+const pn=v=>{ const a=Math.abs(v); return a<5e-6? '0' : a>=10? a.toFixed(1) : a>=.1? a.toFixed(2) : String(+a.toPrecision(2)); };   // 10 이상 한 자리, 0.1 이상 두 자리, 더 작으면 유효숫자 두 자리
+const pc=v=> pn(v)+(S.year==='diff'?'%p':'%');
 const f=v=> S.val==='n'? man(v) : pc(v);
-const sg=v=> (v>0?'+':v<0?'−':'')+f(v);
+const sign=v=> v>0?'+':v<0?'−':'', sg=v=> sign(v)+f(v);
+const tick=b=> S.val==='n'? man(b) : String(+Math.abs(b).toPrecision(2));   // 범례 눈금(단위는 아래 설명에)
 const full=v=> S.val==='n'? Math.round(v).toLocaleString()+'<small>개</small>' : pc(v).replace(/(%p?)$/,'<small>$1</small>');
 const nice=v=>{ if(v<=0) return 0; const p=Math.pow(10,Math.floor(Math.log10(v))-1); return +(Math.round(v/p)*p).toPrecision(2); };
 // ---------- 색
@@ -155,7 +162,7 @@ const ramp=n=>{ if(n<=0) return [PAL[3]]; const o=[]; for(let k=0;k<=n;k++) o.pu
 let BR=[], COLS=[];
 function scale(){   // 한 해 값: 10개 연도 값을 모아 분위수로 (연도가 달라도 같은 색 기준). 차이: 변화 크기의 분위수로 좌우 대칭
   if(S.year==='diff'){ const a=[]; for(let i=0;i<N;i++){ const d=cur(i); if(d!==null&&d!==0) a.push(Math.abs(d)); } a.sort((x,y)=>x-y);
-    const q=p=> a.length? a[Math.min(a.length-1,Math.floor(p*(a.length-1)))] : 1; const b1=nice(q(.3))||1, b2=Math.max(nice(q(.7)),b1*1.5), b3=Math.max(nice(q(.94)),b2*1.5);
+    const q=p=> a.length? a[Math.min(a.length-1,Math.floor(p*(a.length-1)))] : 1; const r2=v=> S.val==='n'? v : +v.toPrecision(2), b1=nice(q(.3))||1, b2=r2(Math.max(nice(q(.7)),b1*1.5)), b3=r2(Math.max(nice(q(.94)),b2*1.5));
     BR=[-b3,-b2,-b1,b1,b2,b3]; COLS=BURD; return; }
   const a=[]; for(let yi=0;yi<NY;yi++) for(let i=0;i<N;i++){ const v=val(yi,i); if(v!==null&&v>0) a.push(v); } a.sort((x,y)=>x-y);
   const out=[]; if(a.length) for(const p of [.15,.3,.45,.6,.75,.9]){ const b=nice(a[Math.floor(p*(a.length-1))]); if(b>a[0]&&(!out.length||b>out[out.length-1])) out.push(b); }
@@ -191,39 +198,46 @@ const cache=new Map();
 async function load(){ const k=S.ind; d3.select("#readc").html(`<p class="how">${indName()} 자료를 불러오는 중…</p>`);
   try{ if(!cache.has(k)) cache.set(k,getGz(`data/${k}.bin.gz`).then(u=>new Uint32Array(u.buffer,u.byteOffset,NY*NV*N)));
     const a=await cache.get(k); if(S.ind!==k) return; S.arr=a; draw(); }catch(e){ err(String(e)); } }
-function draw(){ if(!S.arr) return; scale(); dongs.attr("fill",d=>d.i<0?'var(--out)':fill(d.i)); legend(); show(); updCur();
-  history.replaceState(null,"",`#i=${S.ind}&m=${S.mode}&t=${S.thr}&v=${S.val}&y=${S.year}`); }
+const vnote=()=>{ const d=IDX.inds.find(x=>x.c===S.ind); document.getElementById('vnote').textContent= S.val==='n'? `${S.thr}분 안에 닿는 일자리의 수예요.` : `전국 ${d.c==='total'?'':d.n+' '}일자리 가운데 ${S.thr}분 안에 닿는 몫이에요(자기 동 포함).`; };
+function draw(){ if(!S.arr) return; scale(); vnote(); dongs.attr("fill",d=>d.i<0?'var(--out)':fill(d.i)); legend(); show(); updCur();
+  try{ history.replaceState(null,"",`#i=${S.ind}&m=${S.mode}&t=${S.thr}&v=${S.val}&y=${S.year}`); }catch(e){} }
 function legend(){ const L=d3.select("#legend").html(""), n=COLS.length, dif=S.year==='diff';
-  const tk=[""].concat(BR.map(b=> dif? sg(b) : f(b)));
+  const tk=[""].concat(BR.map(b=> (dif? sign(b) : '')+tick(b)));
   L.append("div").attr("class","bar").style("grid-template-columns",`repeat(${n},1fr)`).selectAll("span").data(COLS).join("span").style("background",c=>c);
   L.append("div").attr("class","ticks").style("grid-template-columns",`repeat(${n},1fr)`).selectAll("span").data(tk).join("span").text(t=>t);
-  const unit= dif? `${Y0}→${Y1}년 변화 (${S.val==='n'?'개':'%p'})` : (S.val==='n'? `${S.thr}분 안에 닿는 일자리 수(개)` : `${S.thr}분 안에 닿는 일자리 ÷ 전국 일자리(%)`);
+  const unit= dif? `${Y0}→${Y1}년 변화 (${S.val==='n'?'개':'%p'})` : (S.val==='n'? `${S.thr}분 안에 닿는 일자리 수(개)` : `${S.thr}분 안에 닿는 일자리 ÷ 전국 ${S.ind==='total'?'':'같은 산업 '}일자리(%)`);
   L.append("div").attr("class","keys").html(`<span>${unit}</span><span><i class="sw" style="background:var(--out)"></i>자료 없음</span><span><i class="ln" style="border-top:1.4px solid var(--sido)"></i>시도</span><span><i class="ln" style="border-top:1px solid var(--sgg)"></i>시군구</span>`); }
 const yname=()=> S.year==='diff'? `${Y0}→${Y1}년 변화` : S.year+'년';
-const updCur=()=>{ document.getElementById('cur').textContent=`${indName()} · ${MODE[S.mode]} · ${S.thr}분 · ${yname()}`; };
+const updCur=()=>{ document.getElementById('cur').textContent=`${indName()} · ${MODE[S.mode]} · ${S.thr}분 · ${yname()} · ${S.val==='n'?'일자리 수':'전국 비중'}`; };
 const tagline=()=>`${yname()} · ${MODE[S.mode]} · 출퇴근 ${S.thr}분`;
 function summary(){ const R=d3.select("#readc"), dif=S.year==='diff', vs=[]; let best=-1,bv=-Infinity,inc=0,dec=0;
   for(let i=0;i<N;i++){ const v=cur(i); if(v===null) continue; vs.push(v); if(v>bv){ bv=v; best=i; } if(v>0) inc++; else if(v<0) dec++; }
   vs.sort((a,b)=>a-b); const med=vs.length? vs[Math.floor(vs.length/2)] : 0, n0=IDX.nat[S.ind][0], n1=IDX.nat[S.ind][NY-1];
   if(dif){ R.html(`<p class="name">${indName()}</p><p class="where">${tagline()}</p><p class="big">${sg(med).replace(/(만|억|%p)$/,'<small>$1</small>')}<small> (동 중앙값)</small></p>
     <dl class="stats"><dt>전국 일자리</dt><dd>${man(n0)} → ${man(n1)}</dd><dt>늘어난 동</dt><dd>${inc.toLocaleString()}곳</dd><dt>줄어든 동</dt><dd>${dec.toLocaleString()}곳</dd></dl>
-    <p class="how">동에 마우스를 올리거나 누르면 그 동의 10년 변화가 나와요. 2020년에 종사자 통계 작성 방식이 바뀌어 전국 합계가 9.8% 뛰었으니, 일자리 수의 증가에는 그 영향도 섞여 있어요.</p>`); return; }
+    <p class="how">동에 마우스를 올리거나 누르면 그 동의 10년 변화가 나와요. ${S.val==='n'?'2020년에 종사자 통계 작성 방식이 바뀌어 전국 합계가 9.8% 뛰었으니, 일자리 수의 증가에는 그 영향도 섞여 있어요.':'닿는 일자리가 늘어도 전국 일자리가 더 빨리 늘면 비중은 줄어요.'}</p>`); return; }
   const yi=YEARS.indexOf(S.year);
   R.html(`<p class="name">${indName()}</p><p class="where">${tagline()}</p><p class="big">${full(med)}<small> (동 중앙값)</small></p>
-    <dl class="stats"><dt>전국 일자리</dt><dd>${Math.round(IDX.nat[S.ind][yi]).toLocaleString()}개</dd><dt>가장 많이 닿는 동</dt><dd>${f(bv)}${S.val==='n'?'개':''}</dd><dt></dt><dd>${best>=0?DG.g[best]+' '+DG.n[best]:''}</dd></dl>
+    <dl class="stats"><dt>전국 일자리</dt><dd>${Math.round(IDX.nat[S.ind][yi]).toLocaleString()}개</dd><dt>${S.val==='n'?'가장 많이 닿는 동':'비중이 가장 높은 동'}</dt><dd>${f(bv)}${S.val==='n'?'개':''}</dd><dt></dt><dd>${best>=0?DG.g[best]+' '+DG.n[best]:''}</dd></dl>
     <p class="how">동에 마우스를 올리거나 누르면 그 동의 값과 10년 변화가 나와요. 출퇴근 시간은 [출근(집→일터) + 퇴근(일터→집)] ÷ 2예요.</p>`); }
 function dong(i){ const R=d3.select("#readc"), dif=S.year==='diff', v=cur(i), ser=YEARS.map((y,yi)=>val(yi,i)), mx=Math.max(1e-9,...ser.map(x=>x||0));
   const on=yi=> dif? (yi===0||yi===NY-1) : YEARS[yi]===S.year, yi=dif? NY-1 : YEARS.indexOf(S.year), jd=raw(yi,6,i);
   const head=`<p class="name">${DG.n[i]}</p><p class="where">${DG.s[i]} ${DG.g[i]} · ${indName()}</p>`;
   if(v===null){ R.html(head+`<p class="big">—</p><p class="how">이 동은 값이 없어요(사람이 살지 않거나 소요시간 자료가 없는 동).</p>`); return; }
   const big= dif? sg(v).replace(/(만|억|%p)$/,'<small>$1</small>')+(S.val==='n'?'<small>개</small>':'') : full(v);
-  const line= dif? `<dt>${Y0}년 → ${Y1}년</dt><dd>${f(ser[0])} → ${f(ser[NY-1])}</dd>` : (S.val==='n'? `<dt>전국 대비</dt><dd>${(v/IDX.nat[S.ind][yi]*100).toFixed(1)}%</dd>` : `<dt>일자리 수</dt><dd>${Math.round(raw(yi,vi(),i)).toLocaleString()}개</dd>`);
+  // 고른 값 말고 다른 쪽도 늘 함께 보여 줘요 (일자리 수 ↔ 전국 비중)
+  const two=g=>`${g(0)} → ${g(NY-1)}`, pct=k=>pn(share(k,i))+'%', num=k=>man(S.val==='n'?raw(k,vi(),i):reach(k,i)), num1=x=>Math.round(x).toLocaleString()+'개';
+  const line= dif? (S.val==='n'? `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(num)}</dd><dt>전국 비중</dt><dd>${two(pct)}</dd>` : `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(pct)}</dd><dt>닿는 일자리</dt><dd>${two(num)}</dd>`)
+    : (S.val==='n'? `<dt>전국 비중</dt><dd>${pct(yi)}</dd>` : `<dt>닿는 일자리</dt><dd>${num1(reach(yi,i))}</dd><dt>전국 일자리</dt><dd>${num1(IDX.nat[S.ind][yi])}</dd>`);
+  const gone= jd>0&&(left0(yi,i)||(dif&&left0(0,i)));   // 자기 동이 일자리 수에서 빠진 동이면 두 값의 차이를 알려 줘요
+  const why= gone? `<p class="how">동 안 이동이 ${S.thr}분을 넘는 동이에요. 그래서 자기 동 일자리는 전국 비중에만 들어 있고, 일자리 수에는 빠져 있어요.</p>` : '';
   R.html(head+`<p class="big">${big}</p><dl class="stats">${line}<dt>동 안 일자리(${YEARS[yi]}년)</dt><dd>${jd===null?'—':jd.toLocaleString()+'개'}</dd></dl>
-    <div class="spark" role="img" aria-label="연도별 값">${ser.map((x,k)=>`<i class="${on(k)?'on':''}" style="height:${Math.max(2,(x||0)/mx*100)}%" title="${YEARS[k]}년 ${x===null?'없음':f(x)}"></i>`).join('')}</div>
-    <div class="sparkx">${YEARS.map(y=>`<span>${String(y).slice(2)}</span>`).join('')}</div><p class="how">${tagline()}${S.val==='share'?' · 전국 이 산업 일자리 대비':''}</p>`); }
-let hov=-1; const show=()=>{ const i= hov>=0? hov : S.pin; if(i>=0) dong(i); else summary(); };
-dongs.on("pointerenter",(e,d)=>{ if(d.i<0||!S.arr) return; hov=d.i; hovP.attr("d",path(d)); show(); })
-     .on("pointerleave",()=>{ hov=-1; hovP.attr("d",null); if(S.arr) show(); })
+    <div class="spark" role="img" aria-label="연도별 값">${ser.map((x,k)=>`<i class="${on(k)?'on':''}" style="height:${Math.max(2,(x||0)/mx*100)}%" title="${YEARS[k]}년 ${x===null?'없음':S.val==='n'?f(x):pn(x)+'%'}"></i>`).join('')}</div>
+    <div class="sparkx">${YEARS.map(y=>`<span>${String(y).slice(2)}</span>`).join('')}</div><p class="how">${tagline()} · ${S.val==='n'?'일자리 수':'전국 비중'}</p>${why}`); }
+let hov=-1, quiet=false; const show=()=>{ const i= hov>=0? hov : S.pin; if(i>=0) dong(i); else summary(); };
+dongs.on("pointerenter",(e,d)=>{ if(d.i<0||!S.arr||quiet) return; hov=d.i; hovP.attr("d",path(d)); show(); })
+     .on("pointermove",(e,d)=>{ if(!quiet) return; quiet=false; if(d.i>=0&&S.arr){ hov=d.i; hovP.attr("d",path(d)); show(); } })
+     .on("pointerleave",()=>{ if(quiet) return; hov=-1; hovP.attr("d",null); if(S.arr) show(); })
      .on("click",(e,d)=>{ if(d.i<0) return; S.pin= S.pin===d.i? -1 : d.i; pinP.attr("d",S.pin>=0?path(d):null); show(); });
 // ---------- 조작
 d3.select("#ind").selectAll("option").data(IDX.inds).join("option").attr("value",d=>d.c).text(d=>d.c==='total'?'전체 산업':`${d.c} ${d.n}`); d3.select("#ind").property("value",S.ind).on("change",function(){ S.ind=this.value; load(); });
@@ -240,7 +254,7 @@ d3.selectAll(".views button").on("click",function(){ const v=this.dataset.v; if(
 const lab=i=>`${DG.n[i]} (${DG.s[i]} ${DG.g[i]})`, find=new Map(); for(let i=0;i<N;i++) find.set(lab(i),i);
 d3.select("#dongs").selectAll("option").data(d3.range(N)).join("option").attr("value",lab);
 d3.select("#q").on("change",function(){ let i=find.get(this.value.trim()); if(i===undefined){ const s=this.value.trim(); i=DG.n.findIndex(n=>n===s); if(i<0) i=DG.n.findIndex(n=>n.includes(s)&&s.length>1); }
-  if(i===undefined||i<0||!byI.has(i)) return; const d=byI.get(i); S.pin=i; pinP.attr("d",path(d)); const b=path.bounds(d), m=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1])*3;
+  if(i===undefined||i<0||!byI.has(i)) return; const d=byI.get(i); quiet=true; hov=-1; hovP.attr("d",null); S.pin=i; pinP.attr("d",path(d)); const b=path.bounds(d), m=Math.max(b[1][0]-b[0][0],b[1][1]-b[0][1])*3;
   const cx=(b[0][0]+b[1][0])/2, cy=(b[0][1]+b[1][1])/2; toBounds([[cx-m,cy-m],[cx+m,cy+m]],700); show(); if(mob()) setOpen(false); });
 // 모바일: 조작판 접기·펼치기
 const head=document.getElementById('head'), tg=document.getElementById('toggle'), mob=()=>window.matchMedia('(max-width:680px)').matches;
