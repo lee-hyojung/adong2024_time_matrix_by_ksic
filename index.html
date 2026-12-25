@@ -93,9 +93,9 @@ button:focus-visible,select:focus-visible,#q:focus-visible{outline:2px solid #C0
   <div class="top"><h1>출퇴근 시간 안에 닿는 일자리</h1><button id="toggle" class="toggle" aria-expanded="false" aria-controls="ctrl">설정 ▾</button></div>
   <p class="cur" id="cur"></p>
   <div id="ctrl">
-    <p class="sub">행정동에서 출퇴근 시간 30분·60분 안에 닿는 일자리의 수와 전국 비중을 산업 대분류별로 보여 줘요. 2024년 행정동 경계 기준이에요.</p>
+    <p class="sub">행정동에서 출퇴근 시간 30분·60분 안에 닿는 일자리의 수와 비율을 산업 대분류별로 보여 줘요. 2024년 행정동 경계 기준이에요.</p>
     <div class="row"><input id="q" list="dongs" placeholder="동 이름으로 찾기 (예: 대학동)" autocomplete="off" aria-label="동 이름으로 찾기"><datalist id="dongs"></datalist></div>
-    <div class="row"><p class="lab">보여 줄 값</p><div class="seg" id="val" style="grid-template-columns:repeat(2,1fr)"><button data-v="n" aria-pressed="true">일자리 수</button><button data-v="share" aria-pressed="false">전국 비중(%)</button></div><p class="def" id="vnote"></p></div>
+    <div class="row"><p class="lab">보여 줄 값</p><div class="seg" id="val" style="grid-template-columns:repeat(2,1fr)"><button data-v="n" aria-pressed="true">닿는 일자리 수</button><button data-v="share" aria-pressed="false">닿는 일자리 비율(%)</button></div><p class="def" id="vnote"></p></div>
     <div class="row"><p class="lab">산업 (대분류)</p><select id="ind" aria-label="산업 선택"></select></div>
     <div class="row two" style="grid-template-columns:3fr 2fr">
       <div><p class="lab">이동 수단</p><div class="seg" id="mode" style="grid-template-columns:repeat(3,1fr)"><button data-v="car" aria-pressed="false">자동차</button><button data-v="pt" aria-pressed="false">대중교통</button><button data-v="best" aria-pressed="true">빠른 쪽</button></div></div>
@@ -128,7 +128,7 @@ let IDX,BND,DG;
 try{ [IDX,BND,DG]=await Promise.all([getJSON('data/index.json'),getJSON('data/bnd.topo.json'),getJSON('data/dongs.json')]); }catch(e){ err(String(e)); return; }
 const N=IDX.N, YEARS=IDX.years, NY=YEARS.length, NV=IDX.vars.length, NA=4294967295, Y0=YEARS[0], Y1=YEARS[NY-1];
 const MODE={car:'자동차',pt:'대중교통',best:'빠른 쪽'}, MI={car:0,pt:1,best:2};
-// ---------- 상태 (첫 화면: 2024년 · 전체 · 빠른 쪽 · 60분 · 일자리 수)
+// ---------- 상태 (첫 화면: 2024년 · 전체 · 빠른 쪽 · 60분 · 닿는 일자리 수)
 const S={ind:'total',mode:'best',thr:60,val:'n',year:Y1,arr:null,pin:-1};
 { const h=new URLSearchParams(location.hash.slice(1));
   if(h.get('i')&&IDX.inds.some(d=>d.c===h.get('i'))) S.ind=h.get('i'); if(MODE[h.get('m')]) S.mode=h.get('m');
@@ -194,7 +194,7 @@ const cache=new Map();
 async function load(){ const k=S.ind; d3.select("#readc").html(`<p class="how">${indName()} 자료를 불러오는 중…</p>`);
   try{ if(!cache.has(k)) cache.set(k,getGz(`data/${k}.bin.gz`).then(u=>new Uint32Array(u.buffer,u.byteOffset,NY*NV*N)));
     const a=await cache.get(k); if(S.ind!==k) return; S.arr=a; draw(); }catch(e){ err(String(e)); } }
-const vnote=()=>{ const d=IDX.inds.find(x=>x.c===S.ind); document.getElementById('vnote').textContent= S.val==='n'? `${S.thr}분 안에 닿는 일자리의 수예요(자기 동 포함).` : `전국 ${d.c==='total'?'':d.n+' '}일자리 가운데 ${S.thr}분 안에 닿는 몫이에요(자기 동 포함).`; };
+const vnote=()=>{ const d=IDX.inds.find(x=>x.c===S.ind); document.getElementById('vnote').textContent= S.val==='n'? `${S.thr}분 안에 닿는 일자리의 수예요(자기 동 포함).` : `전국 ${d.c==='total'?'':d.n+' '}일자리 중 ${S.thr}분 안에 닿는 비율이에요(자기 동 포함).`; };
 function draw(){ if(!S.arr) return; scale(); vnote(); dongs.attr("fill",d=>d.i<0?'var(--out)':fill(d.i)); legend(); show(); updCur();
   try{ history.replaceState(null,"",`#i=${S.ind}&m=${S.mode}&t=${S.thr}&v=${S.val}&y=${S.year}`); }catch(e){} }
 function legend(){ const L=d3.select("#legend").html(""), n=COLS.length, dif=S.year==='diff';
@@ -204,30 +204,30 @@ function legend(){ const L=d3.select("#legend").html(""), n=COLS.length, dif=S.y
   const unit= dif? `${Y0}→${Y1}년 변화 (${S.val==='n'?'개':'%p'})` : (S.val==='n'? `${S.thr}분 안에 닿는 일자리 수(개)` : `${S.thr}분 안에 닿는 일자리 ÷ 전국 ${S.ind==='total'?'':'같은 산업 '}일자리(%)`);
   L.append("div").attr("class","keys").html(`<span>${unit}</span><span><i class="sw" style="background:var(--out)"></i>자료 없음</span><span><i class="ln" style="border-top:1.4px solid var(--sido)"></i>시도</span><span><i class="ln" style="border-top:1px solid var(--sgg)"></i>시군구</span>`); }
 const yname=()=> S.year==='diff'? `${Y0}→${Y1}년 변화` : S.year+'년';
-const updCur=()=>{ document.getElementById('cur').textContent=`${indName()} · ${MODE[S.mode]} · ${S.thr}분 · ${yname()} · ${S.val==='n'?'일자리 수':'전국 비중'}`; };
+const updCur=()=>{ document.getElementById('cur').textContent=`${indName()} · ${MODE[S.mode]} · ${S.thr}분 · ${yname()} · ${S.val==='n'?'닿는 일자리 수':'닿는 일자리 비율'}`; };
 const tagline=()=>`${yname()} · ${MODE[S.mode]} · 출퇴근 ${S.thr}분`;
 function summary(){ const R=d3.select("#readc"), dif=S.year==='diff', vs=[]; let best=-1,bv=-Infinity,inc=0,dec=0;
   for(let i=0;i<N;i++){ const v=cur(i); if(v===null) continue; vs.push(v); if(v>bv){ bv=v; best=i; } if(v>0) inc++; else if(v<0) dec++; }
   vs.sort((a,b)=>a-b); const med=vs.length? vs[Math.floor(vs.length/2)] : 0, n0=IDX.nat[S.ind][0], n1=IDX.nat[S.ind][NY-1];
   if(dif){ R.html(`<p class="name">${indName()}</p><p class="where">${tagline()}</p><p class="big">${sg(med).replace(/(만|억|%p)$/,'<small>$1</small>')}<small> (동 중앙값)</small></p>
     <dl class="stats"><dt>전국 일자리</dt><dd>${man(n0)} → ${man(n1)}</dd><dt>늘어난 동</dt><dd>${inc.toLocaleString()}곳</dd><dt>줄어든 동</dt><dd>${dec.toLocaleString()}곳</dd></dl>
-    <p class="how">동에 마우스를 올리거나 누르면 그 동의 10년 변화가 나와요. ${S.val==='n'?'2020년에 종사자 통계 작성 방식이 바뀌어 전국 합계가 9.8% 뛰었으니, 일자리 수의 증가에는 그 영향도 섞여 있어요.':'닿는 일자리가 늘어도 전국 일자리가 더 빨리 늘면 비중은 줄어요.'}</p>`); return; }
+    <p class="how">동에 마우스를 올리거나 누르면 그 동의 10년 변화가 나와요. ${S.val==='n'?'2020년에 종사자 통계 작성 방식이 바뀌어 전국 합계가 9.8% 뛰었으니, 일자리 수의 증가에는 그 영향도 섞여 있어요.':'닿는 일자리가 늘어도 전국 일자리가 더 빨리 늘면 비율은 줄어요.'}</p>`); return; }
   const yi=YEARS.indexOf(S.year);
   R.html(`<p class="name">${indName()}</p><p class="where">${tagline()}</p><p class="big">${full(med)}<small> (동 중앙값)</small></p>
-    <dl class="stats"><dt>전국 일자리</dt><dd>${Math.round(IDX.nat[S.ind][yi]).toLocaleString()}개</dd><dt>${S.val==='n'?'가장 많이 닿는 동':'비중이 가장 높은 동'}</dt><dd>${f(bv)}${S.val==='n'?'개':''}</dd><dt></dt><dd>${best>=0?DG.g[best]+' '+DG.n[best]:''}</dd></dl>
+    <dl class="stats"><dt>전국 일자리</dt><dd>${Math.round(IDX.nat[S.ind][yi]).toLocaleString()}개</dd><dt>${S.val==='n'?'가장 많이 닿는 동':'비율이 가장 높은 동'}</dt><dd>${f(bv)}${S.val==='n'?'개':''}</dd><dt></dt><dd>${best>=0?DG.g[best]+' '+DG.n[best]:''}</dd></dl>
     <p class="how">동에 마우스를 올리거나 누르면 그 동의 값과 10년 변화가 나와요. 출퇴근 시간은 [출근(집→일터) + 퇴근(일터→집)] ÷ 2예요.</p>`); }
 function dong(i){ const R=d3.select("#readc"), dif=S.year==='diff', v=cur(i), ser=YEARS.map((y,yi)=>val(yi,i)), mx=Math.max(1e-9,...ser.map(x=>x||0));
   const on=yi=> dif? (yi===0||yi===NY-1) : YEARS[yi]===S.year, yi=dif? NY-1 : YEARS.indexOf(S.year), jd=raw(yi,6,i);
   const head=`<p class="name">${DG.n[i]}</p><p class="where">${DG.s[i]} ${DG.g[i]} · ${indName()}</p>`;
   if(v===null){ R.html(head+`<p class="big">—</p><p class="how">이 동은 값이 없어요(사람이 살지 않거나 소요시간 자료가 없는 동).</p>`); return; }
   const big= dif? sg(v).replace(/(만|억|%p)$/,'<small>$1</small>')+(S.val==='n'?'<small>개</small>':'') : full(v);
-  // 고른 값 말고 다른 쪽도 늘 함께 보여 줘요 (일자리 수 ↔ 전국 비중)
+  // 고른 값 말고 다른 쪽도 늘 함께 보여 줘요 (닿는 일자리 수 ↔ 닿는 일자리 비율)
   const two=g=>`${g(0)} → ${g(NY-1)}`, pct=k=>pn(share(k,i))+'%', num=k=>man(S.val==='n'?raw(k,vi(),i):reach(k,i)), num1=x=>Math.round(x).toLocaleString()+'개';
-  const line= dif? (S.val==='n'? `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(num)}</dd><dt>전국 비중</dt><dd>${two(pct)}</dd>` : `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(pct)}</dd><dt>닿는 일자리</dt><dd>${two(num)}</dd>`)
-    : (S.val==='n'? `<dt>전국 비중</dt><dd>${pct(yi)}</dd>` : `<dt>닿는 일자리</dt><dd>${num1(reach(yi,i))}</dd><dt>전국 일자리</dt><dd>${num1(IDX.nat[S.ind][yi])}</dd>`);
+  const line= dif? (S.val==='n'? `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(num)}</dd><dt>닿는 일자리 비율</dt><dd>${two(pct)}</dd>` : `<dt>${Y0}년 → ${Y1}년</dt><dd>${two(pct)}</dd><dt>닿는 일자리</dt><dd>${two(num)}</dd>`)
+    : (S.val==='n'? `<dt>닿는 일자리 비율</dt><dd>${pct(yi)}</dd>` : `<dt>닿는 일자리</dt><dd>${num1(reach(yi,i))}</dd><dt>전국 일자리</dt><dd>${num1(IDX.nat[S.ind][yi])}</dd>`);
   R.html(head+`<p class="big">${big}</p><dl class="stats">${line}<dt>동 안 일자리(${YEARS[yi]}년)</dt><dd>${jd===null?'—':jd.toLocaleString()+'개'}</dd></dl>
     <div class="spark" role="img" aria-label="연도별 값">${ser.map((x,k)=>`<i class="${on(k)?'on':''}" style="height:${Math.max(2,(x||0)/mx*100)}%" title="${YEARS[k]}년 ${x===null?'없음':S.val==='n'?f(x):pn(x)+'%'}"></i>`).join('')}</div>
-    <div class="sparkx">${YEARS.map(y=>`<span>${String(y).slice(2)}</span>`).join('')}</div><p class="how">${tagline()} · ${S.val==='n'?'일자리 수':'전국 비중'}</p>`); }
+    <div class="sparkx">${YEARS.map(y=>`<span>${String(y).slice(2)}</span>`).join('')}</div><p class="how">${tagline()} · ${S.val==='n'?'닿는 일자리 수':'닿는 일자리 비율'}</p>`); }
 let hov=-1, quiet=false; const show=()=>{ const i= hov>=0? hov : S.pin; if(i>=0) dong(i); else summary(); };
 dongs.on("pointerenter",(e,d)=>{ if(d.i<0||!S.arr||quiet) return; hov=d.i; hovP.attr("d",path(d)); show(); })
      .on("pointermove",(e,d)=>{ if(!quiet) return; quiet=false; if(d.i>=0&&S.arr){ hov=d.i; hovP.attr("d",path(d)); show(); } })
